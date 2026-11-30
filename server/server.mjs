@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { createApi } from './api.mjs';
 import { createCatalog } from './catalog.mjs';
 import { createCensus } from './census.mjs';
+import { createFeedback } from './feedback.mjs';
 import { createLocalized } from './localized.mjs';
 import { createConfig } from '../vendor/ewo/elements/config-server.js';
 
@@ -69,6 +70,8 @@ const SECURITY_HEADERS = {
 };
 
 const census = createCensus({ target: process.env.POKEPROXY_CENSUS ?? '', site: 'pokeproxy' });
+// The feedback button's script and its reports, relayed to Dashboard (server/feedback.mjs).
+const feedback = createFeedback({ target: process.env.DASHBOARD_URL ?? '', site: 'pokeproxy' });
 const catalog = createCatalog({
   origin: process.env.POKEPROXY_TCGSL ?? 'https://tcgsl.ewolution.cloud',
   images: process.env.POKEPROXY_TCGSL_IMAGES ?? 'https://tcgsl.ewolution.cloud',
@@ -172,6 +175,7 @@ const server = http.createServer(async (req, res) => {
 
   try {
     if (await census(req, res)) return;
+    if (await feedback(req, res)) return;
     if (await api(req, res)) return;
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405).end();
