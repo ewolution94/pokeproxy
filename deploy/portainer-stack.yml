@@ -14,6 +14,9 @@ services:
     image: ghcr.io/ewolution94/pokeproxy:latest
     container_name: pokeproxy
     restart: unless-stopped
+    # Memory and memory plus swap: past it only this container restarts (plans/threat-model.md).
+    mem_limit: 512m
+    memswap_limit: 512m
     healthcheck:
       # Every ~13 minutes, each container on its own interval so they never line up (plans/nas-load.md).
       interval: 796s
