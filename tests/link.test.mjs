@@ -16,7 +16,7 @@ const catalog = {
 };
 
 test('addresses on our side of the router are never public', () => {
-  for (const a of ['127.0.0.1', '10.1.2.3', '192.168.178.36', '172.20.0.5', '169.254.169.254', '100.64.0.1', '0.0.0.0', '::1', '::', 'fd00::1', 'fe80::1', '::ffff:192.168.0.1', '::ffff:127.0.0.1']) {
+  for (const a of ['127.0.0.1', '10.1.2.3', '192.168.178.36', '172.20.0.5', '169.254.169.254', '100.64.0.1', '0.0.0.0', '::1', '::', 'fd00::1', 'fe80::1', '::ffff:192.168.0.1', '::ffff:127.0.0.1', '::ffff:c0a8:b224', '::7f00:1']) {
     assert.equal(isPublicAddress(a), false, a);
   }
   for (const a of ['1.1.1.1', '104.21.0.1', '2606:4700::1111', '::ffff:8.8.8.8']) assert.equal(isPublicAddress(a), true, a);
@@ -165,4 +165,28 @@ test('an answer that breaks off, or never ends, gives its place back', async (t)
     const waited = new Promise((done) => setTimeout(done, 2000, 'still waiting').unref());
     assert.equal(await Promise.race([read.catch((err) => err.code), waited]), 'unreachable', path);
   }
+});
+
+test('an error or a redirect that never stops sending is hung up on', async (t) => {
+  const open = new Set();
+  const site = http.createServer((req, res) => {
+    if (req.url === '/picture') return void res.writeHead(200, { 'content-type': 'text/html' }).end('here');
+    open.add(req.url);
+    res.on('close', () => (open.delete(req.url), clearInterval(more)));
+    res.writeHead(req.url === '/moved' ? 302 : 404, req.url === '/moved' ? { location: 'http://cards.example/picture' } : {});
+    const more = setInterval(() => res.write(Buffer.alloc(65_536)), 5);
+  });
+  await new Promise((done) => site.listen(0, '127.0.0.1', done));
+  t.after(() => (site.closeAllConnections(), site.close()));
+  const get = http.get;
+  t.mock.method(http, 'get', (url, options, answer) => get(`http://127.0.0.1:${site.address().port}${url.pathname}`, { headers: options.headers }, answer));
+  const read = (path) => guardedGet(`http://cards.example${path}`, { max: 1e6, accept: '*/*' });
+  await assert.rejects(read('/missing'), { code: 'unreachable' });
+  assert.equal((await read('/moved')).body.toString(), 'here');
+  for (let i = 0; i < 100 && open.size; i++) await new Promise((done) => setTimeout(done, 20));
+  assert.deepEqual([...open], []);
+});
+
+test('an address with a broken % is none we know', () => {
+  assert.equal(known(new URL('https://images.pokemontcg.io/%E0%A4%A'), catalog), null);
 });

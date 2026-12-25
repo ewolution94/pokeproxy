@@ -50,7 +50,7 @@ for (const [a, p] of [
   ['198.18.0.0', 15], ['198.51.100.0', 24], ['203.0.113.0', 24], ['224.0.0.0', 4], ['240.0.0.0', 4],
 ]) PRIVATE.addSubnet(a, p, 'ipv4');
 for (const [a, p] of [
-  ['::', 128], ['::1', 128], ['64:ff9b::', 96], ['64:ff9b:1::', 48], ['100::', 64], ['2001::', 23],
+  ['::', 96], ['64:ff9b::', 96], ['64:ff9b:1::', 48], ['100::', 64], ['2001::', 23],
   ['2001:db8::', 32], ['2002::', 16], ['fc00::', 7], ['fe80::', 10], ['fec0::', 10], ['ff00::', 8],
 ]) PRIVATE.addSubnet(a, p, 'ipv6');
 
@@ -130,8 +130,11 @@ export function guardedGet(raw, { max, accept, deadline = Date.now() + TIMEOUT, 
       },
       (res) => {
         const status = res.statusCode ?? 0;
+        // An answer we don't read is hung up on: read to its end, one that never ends would go on
+        // downloading after the link was given up.
+        const drop = () => res.on('error', () => {}).destroy();
         if (status >= 300 && status < 400 && res.headers.location) {
-          res.resume();
+          drop();
           if (hops >= 5) return reject(new LinkError('unreachable'));
           let next;
           try {
@@ -142,7 +145,7 @@ export function guardedGet(raw, { max, accept, deadline = Date.now() + TIMEOUT, 
           return guardedGet(next, { max, accept, deadline, hops: hops + 1 }).then(resolve, reject);
         }
         if (status !== 200) {
-          res.resume();
+          drop();
           return reject(new LinkError('unreachable', { status }));
         }
         // An answer that breaks off ends here: a decompressing stream behind it would wait for the rest for ever.
@@ -238,7 +241,12 @@ export function pagePicture(html, base) {
  */
 export function known(url, catalog) {
   const host = url.hostname.toLowerCase();
-  const path = decodeURIComponent(url.pathname);
+  let path;
+  try {
+    path = decodeURIComponent(url.pathname);
+  } catch {
+    return null; // a broken % in it: no address of ours, so it's fetched like any other
+  }
 
   if (host === 'tcgsl.ewolution.cloud' || host === 'tcgsl.localhost') {
     const img = /^\/img\/card(?:-hd)?\/([a-z0-9]+(?:_ja)?)\/([A-Za-z0-9_-]+)-\d+\.webp$/.exec(path);
