@@ -18,6 +18,8 @@
   let busy = $state(false);
   let more = $state(false);
   let asked = $state('');
+  /** Enter was pressed for this search before its cards were there. */
+  let enterFor: string | null = null;
 
   let controller: AbortController | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -37,10 +39,14 @@
     try {
       const res = await searchCards(q, lang, offset, c.signal);
       if (c.signal.aborted) return;
-      cards = offset ? [...cards, ...res.cards] : res.cards;
+      // The catalogue may have been renewed since the first page: a card that moved comes once.
+      const have = new Set(cards.map((x) => x.id));
+      cards = offset ? [...cards, ...res.cards.filter((x) => !have.has(x.id))] : res.cards;
       total = res.total;
       error = null;
       asked = q;
+      if (enterFor === q && cards[0]) place(cards[0]);
+      enterFor = null;
     } catch (err) {
       if ((err as Error).name === 'AbortError') return;
       error = err instanceof ApiError ? err.code : 'failed';
@@ -58,6 +64,7 @@
   $effect(() => {
     const q = ui.query;
     const lang = prefs.lang;
+    enterFor = null;
     clearTimeout(timer);
     timer = setTimeout(() => run(q, lang), q.trim() ? 160 : 0);
     return () => clearTimeout(timer);
@@ -69,14 +76,19 @@
   }
 
   function place(card: CatalogCard) {
+    // On a phone the first tap closes the sheet; the second half of a double tap places nothing.
+    if (ui.landing) return;
     sheet.place([fromCatalog(card)]);
   }
 
   function enter(e: KeyboardEvent) {
-    if (e.key === 'Enter' && cards[0]) {
-      e.preventDefault();
-      place(cards[0]);
-    }
+    // Enter also ends the choice of characters in a Japanese keyboard, and a held key is one press.
+    if (e.key !== 'Enter' || e.isComposing) return;
+    e.preventDefault();
+    if (e.repeat || !ui.query.trim()) return;
+    // The cards on screen may still be the last search's: the first of this one, once it's here.
+    if (asked === ui.query && !busy) cards[0] && place(cards[0]);
+    else enterFor = ui.query;
   }
 </script>
 
@@ -114,7 +126,8 @@
   {/if}
 
   {#if cards.length && ui.query.trim()}
-    <ul class="results" class:stale={busy && !more}>
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -- a held key is one press -->
+    <ul class="results" class:stale={busy && !more} onkeydown={(e) => e.repeat && (e.key === 'Enter' || e.key === ' ') && e.preventDefault()}>
       {#each cards as card (card.id)}
         <li>
           <button type="button" class="result" title={t('search.place', { name: nameOf(card) })} onclick={() => place(card)}>

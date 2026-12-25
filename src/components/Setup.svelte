@@ -17,15 +17,17 @@
   const s = $derived(sheet.setup);
   const tips = $state({ card: false, gap: false, style: false, labels: false });
 
-  function size(which: 'w' | 'h', value: string) {
-    const n = Number(value.replace(',', '.'));
+  function size(which: 'w' | 'h', field: HTMLInputElement) {
+    const n = Number(field.value.replace(',', '.'));
     if (Number.isFinite(n) && n >= 20 && n <= 400) sheet.change({ [which]: Math.round(n * 10) / 10 });
+    // The field says what the sheet uses, also when that isn't what was typed.
+    field.value = String(sheet.setup[which]);
   }
 
   function clear() {
     if (!sheet.cardCount) return;
     sheet.clear();
-    toast(t('toast.cleared'), { action: { label: t('toast.undo'), run: () => sheet.undo() } });
+    toast(t('toast.cleared'), { duration: 8000, action: { label: t('toast.undo'), run: () => sheet.undo() } });
   }
 </script>
 
@@ -64,13 +66,13 @@
       <div class="dims">
         <label>
           <span>{t('setup.width')}</span>
-          <input type="number" inputmode="decimal" min="20" max="400" step="0.5" value={s.w} onchange={(e) => size('w', e.currentTarget.value)} />
+          <input type="number" inputmode="decimal" min="20" max="400" step="0.5" value={s.w} onchange={(e) => size('w', e.currentTarget)} />
           <span class="unit">mm</span>
         </label>
         <span class="times" aria-hidden="true">×</span>
         <label>
           <span>{t('setup.height')}</span>
-          <input type="number" inputmode="decimal" min="20" max="400" step="0.5" value={s.h} onchange={(e) => size('h', e.currentTarget.value)} />
+          <input type="number" inputmode="decimal" min="20" max="400" step="0.5" value={s.h} onchange={(e) => size('h', e.currentTarget)} />
           <span class="unit">mm</span>
         </label>
       </div>

@@ -30,7 +30,7 @@
     menu.style.right = `${Math.min(Math.max(8, innerWidth - r.right), innerWidth - menu.offsetWidth - 8)}px`;
     failed = false;
     link = null;
-    void sheetLink().then((l) => (link = l));
+    void sheetLink().then((l) => (link = l)).catch(() => {}); // Copy tries again.
   }
 
   async function copy() {

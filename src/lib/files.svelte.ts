@@ -11,6 +11,9 @@ const pending = new Set<string>();
 /** Without IndexedDB, the pictures of this visit. */
 const memory = new Map<string, Blob>();
 
+/** When a picture came in during this visit: it may not be on the sheet yet (many at once take a while). */
+const arrived = new Map<string, number>();
+
 let opening: Promise<IDBDatabase | null> | null = null;
 
 function open(): Promise<IDBDatabase | null> {
@@ -44,12 +47,21 @@ function run<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBRequ
   );
 }
 
+type Kept = Blob | { type: string; bytes: ArrayBuffer };
+const kept = (key: string) =>
+  run<Kept>('readonly', (s) => s.get(key)).then((found) => (!found || found instanceof Blob ? found : new Blob([found.bytes], { type: found.type })));
+
 /** Keeps a picture; returns its key. */
 export async function saveFile(blob: Blob): Promise<string> {
   const key = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
   memory.set(key, blob);
+  arrived.set(key, Date.now());
   urls[key] = URL.createObjectURL(blob);
-  await run('readwrite', (s) => s.put(blob, key));
+  // A private window in Safari keeps no Blob, but takes its bytes.
+  if ((await run('readwrite', (s) => s.put(blob, key))) === undefined) {
+    const bytes = await blob.arrayBuffer().catch(() => null);
+    if (bytes) await run('readwrite', (s) => s.put({ type: blob.type, bytes }, key));
+  }
   return key;
 }
 
@@ -57,7 +69,7 @@ export async function saveFile(blob: Blob): Promise<string> {
 export function fileUrl(key: string): string | undefined {
   if (!(key in urls) && !pending.has(key)) {
     pending.add(key);
-    void run<Blob>('readonly', (s) => s.get(key)).then((blob) => {
+    void kept(key).then((blob) => {
       const found = blob ?? memory.get(key);
       if (found) urls[key] = URL.createObjectURL(found);
     });
@@ -67,14 +79,14 @@ export function fileUrl(key: string): string | undefined {
 
 /** The picture itself, for a saved sheet (share.ts); undefined if it's gone. */
 export async function readFile(key: string): Promise<Blob | undefined> {
-  return (await run<Blob>('readonly', (st) => st.get(key))) ?? memory.get(key);
+  return (await kept(key)) ?? memory.get(key);
 }
 
 /** Forgets every picture no slot uses any more. */
 export async function prune(keep: Set<string>) {
   const keys = (await run<IDBValidKey[]>('readonly', (s) => s.getAllKeys())) ?? [];
   for (const key of keys) {
-    if (typeof key === 'string' && !keep.has(key)) {
+    if (typeof key === 'string' && !keep.has(key) && Date.now() - (arrived.get(key) ?? 0) > 10 * 60_000) {
       await run('readwrite', (s) => s.delete(key));
       memory.delete(key);
       if (urls[key]) URL.revokeObjectURL(urls[key]);

@@ -49,7 +49,7 @@ export const uid = () => (crypto.randomUUID?.() ?? `${Date.now().toString(36)}${
 function cleanSetup(raw: any): Setup {
   const s = { ...DEFAULT_SETUP, ...(raw && typeof raw === 'object' ? raw : {}) };
   return {
-    paper: s.paper in PAPERS ? s.paper : DEFAULT_SETUP.paper,
+    paper: Object.hasOwn(PAPERS, String(s.paper)) ? s.paper : DEFAULT_SETUP.paper,
     landscape: !!s.landscape,
     custom: !!s.custom,
     w: clampSize(Number(s.w)),
@@ -64,7 +64,7 @@ function cleanSetup(raw: any): Setup {
 
 function cleanCard(raw: any): Card | null {
   if (!raw || typeof raw !== 'object' || typeof raw.name !== 'string') return null;
-  if (!raw.image && !raw.file) return null;
+  if (typeof raw.image !== 'string' && typeof raw.file !== 'string') return null;
   return {
     uid: typeof raw.uid === 'string' ? raw.uid : uid(),
     source: raw.source === 'link' || raw.source === 'file' ? raw.source : 'catalog',
@@ -88,12 +88,22 @@ function cleanCard(raw: any): Card | null {
   };
 }
 
-function load(): { setup: Setup; slots: (Card | null)[] } {
+function read(text: string | null): { setup: Setup; slots: (Card | null)[] } | null {
   try {
-    const saved = JSON.parse(localStorage.getItem(KEY) ?? 'null');
-    if (saved && Array.isArray(saved.slots)) return { setup: cleanSetup(saved.setup), slots: saved.slots.slice(0, 2000).map(cleanCard) };
+    const saved = JSON.parse(text ?? 'null');
+    if (!saved || typeof saved !== 'object') return null;
+    return { setup: cleanSetup(saved.setup), slots: Array.isArray(saved.slots) ? saved.slots.slice(0, 2000).map(cleanCard) : [] };
+  } catch {
+    return null;
+  }
+}
+
+function load(): { setup: Setup; slots: (Card | null)[] } {
+  let text: string | null = null;
+  try {
+    text = localStorage.getItem(KEY);
   } catch {}
-  return { setup: { ...DEFAULT_SETUP }, slots: [] };
+  return read(text) ?? { setup: { ...DEFAULT_SETUP }, slots: [] };
 }
 
 class Sheet {
@@ -102,7 +112,9 @@ class Sheet {
   slots = $state<(Card | null)[]>([]);
   /** The slot the next card goes into. */
   selected = $state<number | null>(0);
-  /** The last change that removed something, for Undo; opening a sheet keeps the setup too. */
+  /** Pictures of cards taken off during this visit: kept until the next one, so Undo finds them. */
+  #gone = new Set<string>();
+  /** The last change that removed a page or everything, for Undo; opening a sheet keeps the setup too. */
   #undo: { slots: (Card | null)[]; setup?: Setup } | null = null;
   /** The last placing: the slot its first card went into, and a counter that tells two apart. */
   placed = $state<{ at: number; n: number } | null>(null);
@@ -143,7 +155,24 @@ class Sheet {
     const n = layout(this.setup).perPage;
     this.slots = trimPages(this.slots, n);
     if (selectedCard) this.selected = this.slots.indexOf(selectedCard);
-    if (this.selected != null && this.selected >= this.slots.length) this.selected = this.firstEmpty(0) ?? this.slots.length - 1;
+    this.#holdSelection();
+  }
+
+  /** The selected slot is one there is; with none at all (a card larger than the paper), nothing is selected. */
+  #holdSelection() {
+    if (!this.slots.length) this.selected = null;
+    else if (this.selected == null || this.selected < 0 || this.selected >= this.slots.length) this.selected = this.firstEmpty(0) ?? this.slots.length - 1;
+  }
+
+  /** Another tab changed the sheet: this one shows the same, or its next save would undo that work. */
+  follow(text: string | null) {
+    const next = read(text);
+    if (!next) return false;
+    this.#undo = null;
+    this.setup = next.setup;
+    this.slots = padToPages(next.slots, layout(next.setup).perPage);
+    this.#holdSelection();
+    return true;
   }
 
   select(index: number | null) {
@@ -196,13 +225,23 @@ class Sheet {
     this.selected = after;
   }
 
-  remove(index: number) {
-    if (!this.slots[index]) return;
-    this.#remember();
+  /** Empties a slot. Returns the way back for this one card, whatever else has happened since. */
+  remove(index: number): () => void {
+    const card = this.slots[index];
+    if (!card) return () => {};
+    if (card.file) this.#gone.add(card.file);
     const next = this.slots.slice();
     next[index] = null;
     this.slots = next;
     this.selected = index;
+    return () => {
+      if (!this.geometry.perPage || this.slots.some((c) => c?.uid === card.uid)) return;
+      const at = this.slots[index] === null ? index : (this.firstEmpty(0) ?? this.addPage());
+      const back = this.slots.slice();
+      back[at] = card;
+      this.slots = back;
+      this.selected = at;
+    };
   }
 
   /** Swaps two slots (a card dragged onto another, or onto an empty slot). */
@@ -320,7 +359,7 @@ class Sheet {
 
   /** Every picture key still in use, so the rest can be cleared from IndexedDB. */
   files(): Set<string> {
-    const keys = new Set<string>();
+    const keys = new Set<string>(this.#gone);
     for (const c of this.slots) if (c?.file) keys.add(c.file);
     for (const c of this.#undo?.slots ?? []) if (c?.file) keys.add(c.file);
     return keys;
@@ -329,9 +368,17 @@ class Sheet {
 
 export const sheet = new Sheet();
 
+let heard = '';
+addEventListener('storage', (event) => {
+  if (event.key === KEY && event.newValue && sheet.follow(event.newValue)) heard = JSON.stringify({ setup: sheet.setup, slots: sheet.slots });
+});
+
 $effect.root(() => {
   $effect(() => {
     const snapshot = JSON.stringify({ setup: sheet.setup, slots: sheet.slots });
+    // What came from another tab is saved already.
+    if (heard && snapshot === heard) return;
+    heard = '';
     try {
       localStorage.setItem(KEY, snapshot);
     } catch {}

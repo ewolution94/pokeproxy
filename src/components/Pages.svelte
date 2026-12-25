@@ -88,14 +88,15 @@
 
   function pointerDown(e: PointerEvent, i: number) {
     const card = sheet.slots[i];
-    if (!card || e.button !== 0) return;
+    // One card at a time: a second finger neither takes over nor starts another.
+    if (!card || e.button !== 0 || !e.isPrimary || dragFrom != null) return;
     const el = e.currentTarget as HTMLElement;
     const box = el.getBoundingClientRect();
     const touch = e.pointerType === 'touch';
     press = { from: i, id: e.pointerId, touch, x0: e.clientX, y0: e.clientY, dx: e.clientX - box.left, dy: e.clientY - box.top, x: e.clientX, y: e.clientY, el };
     addEventListener('pointermove', pointerMove);
     addEventListener('pointerup', pointerUp);
-    addEventListener('pointercancel', endDrag);
+    addEventListener('pointercancel', pointerCancel);
     addEventListener('keydown', escape);
     if (touch) {
       // Registered now, so once the card is up the finger's moves can be kept from scrolling.
@@ -179,6 +180,10 @@
     endDrag();
   }
 
+  function pointerCancel(e: PointerEvent) {
+    if (e.pointerId === press?.id) endDrag();
+  }
+
   function escape(e: KeyboardEvent) {
     if (e.key === 'Escape' && dragFrom != null) endDrag();
   }
@@ -193,7 +198,7 @@
     document.documentElement.classList.remove('carrying');
     removeEventListener('pointermove', pointerMove);
     removeEventListener('pointerup', pointerUp);
-    removeEventListener('pointercancel', endDrag);
+    removeEventListener('pointercancel', pointerCancel);
     removeEventListener('keydown', escape);
     removeEventListener('touchmove', holdPage);
   }
@@ -225,7 +230,7 @@
 
   function labelDown(e: PointerEvent, i: number, mode: 'move' | 'turn' | 'size') {
     const card = sheet.slots[i];
-    if (!card || e.button !== 0) return;
+    if (!card || e.button !== 0 || live) return;
     e.preventDefault();
     e.stopPropagation();
     const slot = (e.currentTarget as HTMLElement).closest<HTMLElement>('.slot');
@@ -257,7 +262,8 @@
     const end = (ev: PointerEvent | KeyboardEvent) => {
       if ('pointerId' in ev && ev.pointerId !== id) return;
       if ('key' in ev && ev.key !== 'Escape') return;
-      if (live && !('key' in ev)) {
+      // Taken away by the system, the move never happened.
+      if (live && ev.type === 'pointerup') {
         const at = sheet.slots.findIndex((c) => c?.uid === live!.uid);
         if (at >= 0) sheet.setLabel(at, live.look);
       }
@@ -288,14 +294,16 @@
   }
 
   function remove(i: number) {
-    sheet.remove(i);
-    toast(t('toast.removed'), { action: { label: t('toast.undo'), run: () => sheet.undo() } });
+    const undo = sheet.remove(i);
+    toast(t('toast.removed'), { duration: 6000, action: { label: t('toast.undo'), run: undo } });
+    // The × is gone with its card: the keyboard stays on the slot.
+    focusSlot(i);
   }
 
   function removePage(p: number) {
     const had = sheet.page(p).some(Boolean);
     sheet.removePage(p);
-    if (had) toast(t('toast.pageRemoved'), { action: { label: t('toast.undo'), run: () => sheet.undo() } });
+    if (had) toast(t('toast.pageRemoved'), { duration: 8000, action: { label: t('toast.undo'), run: () => sheet.undo() } });
   }
 
   function addPage() {
@@ -312,6 +320,8 @@
 
   /** Arrow keys walk the grid (on to the next page past the last row), Delete empties a slot. */
   function key(e: KeyboardEvent, i: number) {
+    // ⌘← is the browser's Back.
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
     const { cols, perPage } = g;
     let next: number | null = null;
     if (e.key === 'ArrowRight') next = i + 1;

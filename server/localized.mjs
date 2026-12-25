@@ -10,7 +10,7 @@
 import { numberKey, normalize } from './catalog.mjs';
 import { withDeadline } from './deadline.mjs';
 
-const API = 'https://api.tcgdex.net/v2';
+const API = process.env.POKEPROXY_TCGDEX ?? 'https://api.tcgdex.net/v2';
 const UA = 'pokeproxy (ewolution.cloud)';
 const DAY = 24 * 3600_000;
 
@@ -64,15 +64,17 @@ export function createLocalized({ catalog, fetchJSON = getJSON }) {
     const hit = sets.get(key);
     if (hit && Date.now() - hit.at < DAY) return hit.cards;
     let data = null;
+    let at = Date.now();
     try {
       data = await fetchJSON(`${API}/${LOCAL_LANGS[lang]}/sets/${encodeURIComponent(set)}`);
-    } catch {
-      // Not in that language (a 404) or TCGdex is down: no pictures, asked again tomorrow.
+    } catch (err) {
+      // Not in that language (a 404): no pictures, asked again tomorrow. TCGdex down: in ten minutes.
+      if (!/HTTP 404/.test(err?.message ?? '')) at -= DAY - 10 * 60_000;
     }
     const cards = new Map(
       (data?.cards ?? []).filter((c) => c.image && c.localId).map((c) => [numberKey(c.localId), { name: c.name ?? '', image: `${c.image}/high.webp` }]),
     );
-    sets.set(key, { at: Date.now(), cards });
+    sets.set(key, { at, cards });
     if (sets.size > 400) sets.delete(sets.keys().next().value);
     return cards;
   }

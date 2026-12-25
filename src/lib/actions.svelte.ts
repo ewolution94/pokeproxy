@@ -8,12 +8,22 @@ import { sheet, uid, type Card } from './sheet.svelte.ts';
 import { t, tn } from './i18n/index.svelte.ts';
 import { toast } from '../../vendor/ewo/elements/toaster.js';
 
+/**
+ * The slot asked for, once what goes there has arrived: a card put into it meanwhile stays, and the new
+ * one takes the next empty slot.
+ */
+function claim(at: number | null) {
+  const before = at == null ? null : (sheet.slots[at]?.uid ?? null);
+  return () => (at != null && (sheet.slots[at]?.uid ?? null) === before ? at : sheet.firstEmpty(0));
+}
+
 class LinkPlacer {
   state = $state<{ busy: boolean; error: string | null; placed: string | null }>({ busy: false, error: null, placed: null });
 
   /** Reads the link and places its card; true when one was placed. */
   async run(url: string, at: number | null = sheet.selected, quiet = false): Promise<boolean> {
     this.state = { busy: true, error: null, placed: null };
+    const slot = claim(at);
     try {
       const out = await readLink(/^https?:\/\//i.test(url) ? url : `https://${url}`);
       if ('set' in out) {
@@ -25,7 +35,7 @@ class LinkPlacer {
         if (quiet) toast(t('link.set', { name: out.set.name }));
         return false;
       }
-      sheet.place([out.card], at);
+      sheet.place([out.card], slot());
       this.state = { busy: false, error: null, placed: out.card.name };
       if (quiet) toast(t('link.placed', { name: out.card.name }), { tone: 'ok' });
       return true;
@@ -47,11 +57,12 @@ export async function placeFiles(files: File[], at: number | null = sheet.select
   if (pictures.length < files.length) toast(t('upload.wrong'), { tone: 'bad' });
   if (!pictures.length) return 0;
   const cards: Card[] = [];
+  const slot = claim(at);
   for (const file of pictures) {
     const key = await saveFile(file);
     cards.push({ uid: uid(), source: 'file', name: file.name.replace(/\.[a-z0-9]+$/i, '') || 'Picture', meta: '', file: key, style: null });
   }
-  sheet.place(cards, at);
+  sheet.place(cards, slot());
   return cards.length;
 }
 
@@ -61,31 +72,25 @@ export async function placeFilesWithNote(files: File[], at: number | null = shee
 }
 
 /** Prints, once every picture on the sheet has loaded (a slot whose picture failed prints empty). */
+let printing = false;
 export async function printSheet() {
+  if (printing) return;
   if (!sheet.cardCount) {
     toast(t('print.empty'));
     return;
   }
   const images = [...document.querySelectorAll<HTMLImageElement>('.paper img')];
-  const waiting = images.filter((img) => !img.complete);
-  let dismiss: (() => void) | null = null;
-  if (waiting.length) {
-    dismiss = toast(t('print.preparing'), { duration: 0 });
-    await Promise.race([
-      Promise.all(
-        waiting.map(
-          (img) =>
-            new Promise((resolve) => {
-              img.addEventListener('load', resolve, { once: true });
-              img.addEventListener('error', resolve, { once: true });
-            }),
-        ),
-      ),
-      new Promise((resolve) => setTimeout(resolve, 12_000)),
-    ]);
-    dismiss?.();
+  // A picture that failed is asked for once more (retry.ts), so it's settled when that has failed too.
+  const settled = (img: HTMLImageElement) => (img.complete && img.naturalWidth > 0) || 'failed' in img.dataset;
+  if (!images.every(settled)) {
+    printing = true;
+    const dismiss = toast(t('print.preparing'), { duration: 0 });
+    const until = Date.now() + 12_000;
+    while (Date.now() < until && !images.every(settled)) await new Promise((resolve) => setTimeout(resolve, 80));
+    dismiss();
+    printing = false;
   }
-  if (images.some((img) => img.complete && !img.naturalWidth)) toast(t('print.missing'), { tone: 'bad' });
+  if (images.length < sheet.cardCount || images.some((img) => !img.naturalWidth)) toast(t('print.missing'), { tone: 'bad' });
   print();
 }
 

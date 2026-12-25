@@ -65,7 +65,7 @@ export async function saveSheetFile() {
 function opened(raw: { setup?: unknown; slots: unknown[] }, missing: number) {
   const had = sheet.cardCount > 0;
   sheet.open(raw);
-  toast(tn('share.opened', sheet.cardCount), had ? { action: { label: t('toast.undo'), run: () => sheet.undo() } } : {});
+  toast(tn('share.opened', sheet.cardCount), had ? { duration: 12_000, action: { label: t('toast.undo'), run: () => sheet.undo() } } : {});
   if (missing) toast(tn('share.missing', missing), { tone: 'bad', duration: 7000 });
 }
 

@@ -5,5 +5,9 @@
     "lang": { "family": true },
     "theme": { "family": true }
   },
-  "notices": []
+  "notices": [
+    {"note": "Undo brings back the card you took off, even after you placed others.", "title": {"en": "Undo finds the right card", "de": "Rückgängig findet die richtige Karte"}, "body": {"de": "„Rückgängig“ holt genau die Karte zurück, die du heruntergenommen hast, auch wenn du danach schon andere gelegt hast."}, "href": "/"},
+    {"note": "Printing waits until every picture on the sheet has really loaded.", "title": {"en": "Printing waits for the pictures", "de": "Der Druck wartet auf die Bilder"}, "body": {"de": "Gedruckt wird erst, wenn alle Bilder auf dem Bogen wirklich da sind. Fehlt eins, sagt die App es dir."}, "href": "/"},
+    {"note": "A sheet open in two tabs stays the same in both.", "title": {"en": "One sheet in two tabs", "de": "Ein Bogen in zwei Tabs"}, "body": {"de": "Ist dein Bogen in zwei Tabs offen, zeigen beide immer denselben Stand, und keiner überschreibt mehr den anderen."}, "href": "/"}
+  ]
 }

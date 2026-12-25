@@ -2,7 +2,8 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { LinkError, checkTarget, isPublicAddress, known, pagePicture, publicLookup, refererFor, resolveLink, sniffImage } from '../server/link.mjs';
+import zlib from 'node:zlib';
+import { LinkError, checkTarget, guardedGet, isPublicAddress, known, pagePicture, publicLookup, refererFor, resolveLink, sniffImage } from '../server/link.mjs';
 import { createApi } from '../server/api.mjs';
 
 const catalog = {
@@ -145,4 +146,23 @@ test('GET /api/search and /api/status; anything else under /api is a 404', async
   assert.equal(s.offset, 0);
   assert.equal((await fetch(`${base}/api/nope`)).status, 404);
   assert.equal((await fetch(`${base}/api/link`)).status, 404);
+});
+
+test('an answer that breaks off, or never ends, gives its place back', async (t) => {
+  const zipped = zlib.gzipSync(Buffer.alloc(200_000, 'abcdefgh1234567'));
+  const site = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html', 'content-encoding': 'gzip', 'content-length': zipped.length });
+    res.write(zipped.subarray(0, 60));
+    if (req.url === '/cut') setTimeout(() => res.destroy(), 50);
+  });
+  await new Promise((done) => site.listen(0, '127.0.0.1', done));
+  t.after(() => (site.closeAllConnections(), site.close()));
+  // The guard refuses this machine, so the request to a public name ends up at the site above.
+  const get = http.get;
+  t.mock.method(http, 'get', (url, options, answer) => get(`http://127.0.0.1:${site.address().port}${url.pathname}`, { headers: options.headers }, answer));
+  for (const path of ['/cut', '/slow']) {
+    const read = guardedGet(`http://cards.example${path}`, { max: 1e6, accept: '*/*', deadline: Date.now() + 400 });
+    const waited = new Promise((done) => setTimeout(done, 2000, 'still waiting').unref());
+    assert.equal(await Promise.race([read.catch((err) => err.code), waited]), 'unreachable', path);
+  }
 });

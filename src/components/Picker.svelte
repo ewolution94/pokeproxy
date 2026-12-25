@@ -18,11 +18,11 @@
   import UploadTab from './UploadTab.svelte';
   import { fileUrl } from '../lib/files.svelte.ts';
   import { filterFor, type PrintStyle } from '../lib/layout.ts';
-  import { prefs, type Tab } from '../lib/prefs.svelte.ts';
+  import { prefs, ui, type Tab } from '../lib/prefs.svelte.ts';
   import { NOTE_MAX, sheet } from '../lib/sheet.svelte.ts';
   import { DEFAULT_LABEL } from '../lib/layout.ts';
   import { LANGUAGES, language } from '../lib/languages.ts';
-  import { inLanguages, setTag } from '../lib/local.ts';
+  import { inLanguages, localize, setTag } from '../lib/local.ts';
   import { retry } from '../lib/retry.ts';
   import { mm, t, tn } from '../lib/i18n/index.svelte.ts';
   import { toast } from '../../vendor/ewo/elements/toaster.js';
@@ -31,7 +31,7 @@
 
   const at = $derived(sheet.selected);
   const card = $derived(at != null ? sheet.slots[at] : null);
-  const place = $derived(at != null ? sheet.where(at) : null);
+  const place = $derived(at != null && sheet.geometry.perPage ? sheet.where(at) : null);
   const showsLocal = $derived(!!card?.local && card.local.lang === card.tag && !card.original);
   const src = $derived(card ? (card.file ? fileUrl(card.file) : showsLocal ? card.local!.image : (card.thumb ?? card.image)) : undefined);
   const lang = $derived(language(card?.tag));
@@ -64,7 +64,11 @@
     const c = new AbortController();
     fetch(`/api/local?${new URLSearchParams({ ref, lang: 'all' })}`, { signal: c.signal })
       .then((r) => (r.ok ? r.json() : { langs: [] }))
-      .then((d) => (pictures = new Set(d.langs ?? [])))
+      .then((d) => {
+        pictures = new Set(d.langs ?? []);
+        // There is one, but it didn't come when the card was tagged (offline, TCGdex down).
+        if (card?.ref === ref && card.tag && pictures.has(card.tag) && card.local?.lang !== card.tag) void localize(card);
+      })
       .catch(() => {});
     return () => c.abort();
   });
@@ -80,8 +84,8 @@
 
   function remove() {
     if (at == null) return;
-    sheet.remove(at);
-    toast(t('toast.removed'), { action: { label: t('toast.undo'), run: () => sheet.undo() } });
+    const undo = sheet.remove(at);
+    toast(t('toast.removed'), { duration: 6000, action: { label: t('toast.undo'), run: undo } });
   }
 </script>
 
@@ -111,7 +115,7 @@
           {#if card.meta}<p class="meta ewo-mono">{card.meta}</p>{/if}
           {#if dpi && dpi < 200}<p class="lowres">{t('card.lowRes', { px: natural, dpi })}</p>{/if}
           <div class="actions">
-            <button type="button" class="act" onclick={() => sheet.duplicate(at)}><Copy size={14} aria-hidden="true" />{t('card.duplicate')}</button>
+            <button type="button" class="act" onclick={() => ui.landing || sheet.duplicate(at)}><Copy size={14} aria-hidden="true" />{t('card.duplicate')}</button>
             <button type="button" class="act icon danger" title={t('card.remove')} aria-label={t('card.remove')} onclick={remove}><Trash size={14} aria-hidden="true" /></button>
             {#if card.link}
               <a class="act icon" href={card.link} target="_blank" rel="noopener noreferrer" title={t('card.source')} aria-label={t('card.source')}><External size={14} aria-hidden="true" /></a>
@@ -221,6 +225,7 @@
               class="add"
               disabled={!more.length}
               onclick={() => {
+                if (ui.landing) return;
                 inLanguages(at, more);
                 more = [];
               }}>{more.length ? tn('card.moreGo', more.length) : t('card.morePick')}</button

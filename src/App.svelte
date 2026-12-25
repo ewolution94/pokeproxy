@@ -77,9 +77,16 @@
     }
   }
 
+  // Pictures dropped beside a slot: without this the browser leaves the page to show them.
+  function stray(e: DragEvent) {
+    if (e.defaultPrevented || !e.dataTransfer?.types.includes('Files')) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'none';
+  }
+
   function keydown(e: KeyboardEvent) {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if (typing(e.target) || ui.settings) return;
+    if (typing(e.target) || ui.settings || ui.setup) return;
     if (e.key === '/') {
       e.preventDefault();
       prefs.tab = 'search';
@@ -108,6 +115,7 @@
     untrack(() => {
       if (mid || !ui.picker) return;
       reveal = placed.at;
+      ui.landing = true;
       ui.picker = false;
     });
   });
@@ -130,7 +138,7 @@
   });
 </script>
 
-<svelte:window onpaste={paste} onkeydown={keydown} />
+<svelte:window onpaste={paste} onkeydown={keydown} ondragover={stray} ondrop={stray} />
 
 <Header setupInline={wide} />
 
@@ -164,7 +172,7 @@
 {/if}
 
 {#if !mid}
-  <ewo-sheet open={ui.picker} label={t('picker.title')} oncancel={() => (ui.picker = false)} onclose={() => ((pickerShown = false), (ui.picker = false), revealPlaced())}>
+  <ewo-sheet open={ui.picker} label={t('picker.title')} oncancel={() => (ui.picker = false)} onclose={() => ((pickerShown = false), (ui.picker = false), (ui.landing = false), revealPlaced())}>
     <span slot="heading">{t('picker.title')}</span>
     {#if pickerShown}
       <div class="sheet-picker"><Picker bind:search /></div>

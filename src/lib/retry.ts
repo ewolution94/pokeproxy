@@ -4,7 +4,10 @@ export function retry(img: HTMLImageElement) {
   let tried = '';
   const again = () => {
     const src = img.getAttribute('src') ?? '';
-    if (!src || src.startsWith('blob:') || tried === src) return;
+    if (!src || src.startsWith('blob:') || tried === src) {
+      img.dataset.failed = '';
+      return;
+    }
     tried = src;
     setTimeout(() => {
       if (img.getAttribute('src') !== src) return;
@@ -12,6 +15,12 @@ export function retry(img: HTMLImageElement) {
       tried = img.getAttribute('src') ?? '';
     }, 1000);
   };
+  const loaded = () => delete img.dataset.failed;
   img.addEventListener('error', again);
-  return { destroy: () => img.removeEventListener('error', again) };
+  img.addEventListener('load', loaded);
+  return { destroy() {
+      img.removeEventListener('error', again);
+      img.removeEventListener('load', loaded);
+    },
+  };
 }

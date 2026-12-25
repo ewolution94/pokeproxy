@@ -108,7 +108,11 @@ export function guardedGet(raw, { max, accept, deadline = Date.now() + TIMEOUT, 
     const left = deadline - Date.now();
     if (left <= 0) return fail(new LinkError('unreachable'));
     // The socket's own timeout restarts with every chunk; this one is for the whole answer.
-    const timer = setTimeout(() => req.destroy(new LinkError('unreachable')), left);
+    // Rejecting is its own step: once an answer has begun, destroying the request tells nobody.
+    const timer = setTimeout(() => {
+      req.destroy();
+      reject(new LinkError('unreachable'));
+    }, left);
     const resolve = (value) => (clearTimeout(timer), done(value));
     const reject = (err) => (clearTimeout(timer), fail(err));
     const req = lib.get(
@@ -141,6 +145,9 @@ export function guardedGet(raw, { max, accept, deadline = Date.now() + TIMEOUT, 
           res.resume();
           return reject(new LinkError('unreachable', { status }));
         }
+        // An answer that breaks off ends here: a decompressing stream behind it would wait for the rest for ever.
+        res.on('error', () => reject(new LinkError('unreachable')));
+        res.on('close', () => !res.complete && reject(new LinkError('unreachable')));
         const type = String(res.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
         const declared = Number(res.headers['content-length'] ?? 0);
         if (declared > max) {
@@ -187,9 +194,11 @@ export function sniffImage(buf) {
 }
 
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", '#39': "'", nbsp: ' ' };
+/** A character by its number; undefined for one that doesn't exist. */
+const character = (n) => (n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : undefined);
 const decode = (s) =>
   s.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, e) =>
-    e[0] === '#' ? String.fromCodePoint(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : Number(e.slice(1))) : ENTITIES[e.toLowerCase()] ?? m,
+    e[0] === '#' ? character(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : Number(e.slice(1))) ?? m : ENTITIES[e.toLowerCase()] ?? m,
   );
 
 /** The picture a page names for its link preview, and its title. */
@@ -217,7 +226,7 @@ export function pagePicture(html, base) {
       resolved = new URL(decode(image), base).href;
     } catch {}
   }
-  return { image: resolved, title: title.slice(0, 120) };
+  return { image: resolved, title: title.slice(0, 120).toWellFormed() };
 }
 
 // --- Addresses we know -------------------------------------------------------------------------

@@ -13,6 +13,8 @@ export async function localize(card: Card) {
     const res = await fetch(`/api/local?${new URLSearchParams({ ref: card.ref, lang: tag })}`);
     if (!res.ok) return;
     const { local } = await res.json();
+    // Another language was picked meanwhile: its own answer counts.
+    if (sheet.slots.find((c) => c?.uid === card.uid)?.tag !== tag) return;
     sheet.updateCard(card.uid, { local: local ? { lang: tag, name: String(local.name ?? ''), image: String(local.image) } : null });
   } catch {
     // Offline or TCGdex down: the badge still says the language.

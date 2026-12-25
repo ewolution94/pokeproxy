@@ -78,6 +78,8 @@ cd ~/Documents/private/development/pokeproxy && npm install
 Then `pokeproxy-dev` (Vite, port 7110) from the browser pane, or `npm run build` and
 `pokeproxy-prod` (the production server, port 7111). Both read the catalogue from the live TCGSL.
 `npm run check` type-checks, `npm test` runs the unit tests (geometry, search, the link reader).
+The browser tests are `tests/e2e/app.mjs`, run with Folio's runner before a push (local only):
+`node folio/e2e/run.mjs pokeproxy` from `development/`; a made-up catalogue stands in for TCGSL's.
 
 ## Deploy (NAS)
 
@@ -91,6 +93,7 @@ No volume: the server keeps nothing.
 | `PORT` | `8080` | |
 | `POKEPROXY_TCGSL` | `https://tcgsl.ewolution.cloud` | where the catalogue is read (the stack uses `http://tcgsl:5700`) |
 | `POKEPROXY_TCGSL_IMAGES` | `https://tcgsl.ewolution.cloud` | where the page loads the pictures from (also in the CSP) |
+| `POKEPROXY_TCGDEX` | `https://api.tcgdex.net/v2` | where pictures in other languages are looked up (the browser tests name a stand-in) |
 | `POKEPROXY_REFRESH` | `24` | hours between catalogue reloads; `off` loads none (CI) |
 | `POKEPROXY_CENSUS` | – | Census's ingest origin for visit counts |
 | `DASHBOARD_URL` | – | Dashboard's apps' port, `http://dashboard:8081` on the NAS: the language and theme a device that hasn't picked starts from (the family's, or PokeProxy's own). Off or down: the built-in ones, as before |
@@ -109,5 +112,5 @@ src/lib/sheet.svelte.ts  the setup and the slots, kept on the device
 src/lib/share.ts      a sheet as a file or a link (the format); sharing.ts saves and opens them
 src/components/       Header (with ShareMenu), Setup (with the labels every card follows), Pages (the paper),
                       Picker (the selected card; Search, Link, Upload), LabelControls, Settings
-tests/                node --test
+tests/                node --test; tests/e2e the browser tests
 ```
