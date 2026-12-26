@@ -13,7 +13,9 @@
  *  - **Everything else of ours is network-first, cache as a fallback**: boot.js, the icons and
  *    the manifest keep their names across deploys.
  *  - **The API is never touched**: search answers change daily and links are fetched fresh. The
- *    card pictures come from TCGSL's origin, which this worker doesn't handle.
+ *    card pictures come from TCGSL's origin (some from TCGdex): the browser loads them itself, and only
+ *    without a connection, or when one is asked for again (retry.ts), does this worker answer with
+ *    the copy the page kept for the cards on the sheet (src/lib/offline.svelte.ts).
  *  - **Census's beacon and /healthz are never touched.**
  *
  * To retire this worker, ship one whose `install` calls `self.registration.unregister()`.
@@ -23,7 +25,9 @@
 const VERSION = 'v1';
 const SHELL = `pokeproxy-shell-${VERSION}`;
 const ASSETS = `pokeproxy-assets-${VERSION}`;
-const MINE = [SHELL, ASSETS];
+/** The sheet's card pictures; the page fills and tidies it, across versions. */
+const CARDS = 'pokeproxy-cards';
+const MINE = [SHELL, ASSETS, CARDS];
 
 /** The document every path is served from; also the offline fallback. */
 const SHELL_URL = '/';
@@ -123,7 +127,18 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin) return;
+  if (url.origin !== self.location.origin) {
+    if (request.destination !== 'image' || (self.navigator.onLine && !url.searchParams.has('again'))) return;
+    event.respondWith(
+      fetch(request).catch(async (error) => {
+        url.searchParams.delete('again');
+        const hit = await matchIn(CARDS, url.href);
+        if (hit) return hit;
+        throw error;
+      }),
+    );
+    return;
+  }
   // Census's beacon and page views go straight to the network; a cached copy would be stale.
   if (url.pathname === '/healthz' || url.pathname === '/_e.js' || url.pathname === '/_e') return;
   // The feedback button's script comes from Dashboard and changes with it: never from the cache.

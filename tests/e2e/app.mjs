@@ -12,14 +12,19 @@ const PICTURE = readFileSync(new URL('../../public/icons/apple-touch-icon.png', 
 const NAMES = ['Charizard ex', 'Pikachu', 'Umbreon VMAX', 'Mewtwo', 'Snorlax', 'Gengar', 'Eevee', 'Lugia', 'Bulbasaur', 'Gardevoir ex'];
 const SETS = Array.from({ length: 12 }, (_, i) => ({ id: `tt${i + 1}`, name: `Test Set ${String.fromCharCode(65 + i)}`, code: `T${i + 1}`, series: 'Test', date: `20${10 + i}-05-01`, printed: 100, pics: true }));
 const cardsOf = (set) => Array.from({ length: 100 }, (_, k) => [String(k + 1), String(k + 1), NAMES[k % NAMES.length], 'Rare', 1, set.id]);
+let gone = false;
 const tcgsl = http.createServer((req, res) => {
   const { pathname } = new URL(req.url, 'http://localhost');
+  // One set's pictures come from the site every time, until a test takes the site away.
+  if (pathname.startsWith('/img/card-hd/tt9/')) return gone ? res.destroy() : res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' }).end(PICTURE);
+  if (pathname.startsWith('/img/')) return res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=31536000, immutable' }).end(PICTURE);
   const set = SETS.find((s) => pathname === `/data/sets/${s.id}.json`);
   const body = pathname === '/data/sets.json' ? { built: 'test', sets: SETS } : pathname === '/data/sets-ja.json' ? { built: 'test', sets: [] } : set ? { cards: cardsOf(set) } : null;
   res.writeHead(body ? 200 : 404, { 'content-type': 'application/json' }).end(JSON.stringify(body));
 });
 await new Promise((done) => tcgsl.listen(0, '127.0.0.1', done));
 tcgsl.unref();
+const PICTURES = `http://127.0.0.1:${tcgsl.address().port}`;
 
 const card = (n, more = {}) => ({ uid: `card-${n}`, source: 'catalog', name: `Card ${n}`, meta: `Test Set A · ${n}/100 · 2010`, image: `/img/card-hd/tt1/${n}-734.webp`, thumb: `/img/card/tt1/${n}-240.webp`, ref: `tt1/${n}`, lang: 'en', style: null, ...more });
 const SETUP = { paper: 'letter', landscape: false, custom: false, w: 63, h: 88, gap: 1, marks: true, ruler: true, style: 'grey', label: { look: 'band', size: 6, angle: 15, x: 0.5, y: 0.3 } };
@@ -44,7 +49,7 @@ const file = (name) => ({ name, mimeType: 'image/png', buffer: PICTURE });
 
 export default {
   start: {
-    env: ({ port }) => ({ PORT: String(port), POKEPROXY_TCGSL: `http://127.0.0.1:${tcgsl.address().port}`, POKEPROXY_TCGSL_IMAGES: `http://localhost:${port}`, POKEPROXY_TCGDEX: `http://127.0.0.1:${tcgsl.address().port}/none` }),
+    env: ({ port }) => ({ PORT: String(port), POKEPROXY_TCGSL: `http://127.0.0.1:${tcgsl.address().port}`, POKEPROXY_TCGSL_IMAGES: PICTURES, POKEPROXY_TCGDEX: `http://127.0.0.1:${tcgsl.address().port}/none` }),
   },
   context: async (context) => {
     await context.route('**/img/**', (route) => route.fulfill({ contentType: 'image/png', body: PICTURE }));
@@ -57,7 +62,7 @@ export default {
     { key: 'pokeproxy:theme', value: 'dark' },
   ],
   // Pictures in other languages come from TCGdex (answered here).
-  others: [/^https:\/\/assets\.tcgdex\.net\//],
+  others: [/^https:\/\/assets\.tcgdex\.net\//, new RegExp(`^${PICTURES}/img/`)],
   sheets: [
     { name: 'settings', opener: (page) => page.locator('ewo-settings-button button') },
     { name: 'setup', phone: true, opener: (page) => page.locator('.bar button.ghost').first() },
@@ -208,6 +213,34 @@ export default {
       await page.route('https://assets.tcgdex.net/**', (route) => route.fulfill({ contentType: 'image/png', body: PICTURE }));
       await slot(page, 0).click();
       await t.until(async () => (await sheetOf(page)).slots[0].local?.name === 'Glurak', 'the German picture');
+    },
+    'without a connection the cards on the sheet still show, and what left it isn’t kept for ever': async (t) => {
+      const far = (n) => card(n, { image: `${PICTURES}/img/card-hd/tt9/${n}-734.webp` });
+      const gate = await t.gate();
+      const page = await t.page({ ...t.DESK, worker: true, base: gate.base, storage: saved([far(1), far(2)]) });
+      await page.context().unroute('**/img/**');
+      gone = false;
+      await page.goto(gate.base);
+      const kept = () => page.evaluate(async () => (await (await caches.open('pokeproxy-cards')).keys()).map((r) => r.url.match(/tt9\/(\d+)/)[1]).sort().join());
+      const shown = () => page.evaluate(() => [...document.querySelectorAll('.paper img')].filter((i) => i.naturalWidth > 0).length);
+      await t.until(async () => (await kept()) === '1,2', 'the pictures kept');
+      await page.waitForFunction(() => navigator.serviceWorker.controller);
+      t.quiet(/Failed to load resource|ERR_|Could not connect|network connection was lost/);
+      gone = true;
+      gate.cut();
+      await page.goto(gate.base);
+      await t.until(async () => (await shown()) === 2, 'the pictures without a connection', 6000);
+      gate.restore();
+      gone = false;
+      await page.goto(gate.base);
+      await slot(page, 0).focus();
+      await page.keyboard.press('Delete');
+      await t.until(async () => (await sheetOf(page)).slots[0] === null, 'the card gone');
+      assert.equal(await kept(), '1,2', 'Undo needs it still');
+      await page.waitForTimeout(1500); // past the tidying at the start of the visit
+      assert.equal(await kept(), '1,2', 'Undo needs it still');
+      await page.goto(gate.base);
+      await t.until(async () => (await kept()) === '2', 'the picture of the card taken off gone');
     },
     'printing waits for a picture’s second try': async (t) => {
       const page = await t.page({ ...t.DESK, storage: saved([card(1)]) });

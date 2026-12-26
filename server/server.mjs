@@ -49,6 +49,9 @@ const inline = [...(existsSync(built) ? readFileSync(built, 'utf8') : '').matchA
   ([, code]) => `'sha256-${createHash('sha256').update(code).digest('base64')}'`,
 );
 
+// The card pictures come from TCGSL, the ones in other languages from TCGdex.
+const PICTURES = `${new URL(process.env.POKEPROXY_TCGSL_IMAGES ?? 'https://tcgsl.ewolution.cloud').origin} https://assets.tcgdex.net`;
+
 const SECURITY_HEADERS = {
   'x-content-type-options': 'nosniff',
   // https only from the first secure visit on (browsers ignore it over plain http, where the page
@@ -63,11 +66,11 @@ const SECURITY_HEADERS = {
     // Svelte writes style="" attributes for each card's place on the sheet, and the print size
     // goes into a <style> of its own; the shared elements use constructable stylesheets.
     "style-src 'self' 'unsafe-inline'",
-    // The card pictures come from TCGSL, the ones in other languages from TCGdex; uploads and
-    // fetched links are blob: URLs on the device.
-    `img-src 'self' data: blob: ${new URL(process.env.POKEPROXY_TCGSL_IMAGES ?? 'https://tcgsl.ewolution.cloud').origin} https://assets.tcgdex.net`,
+    // Uploads and fetched links are blob: URLs on the device.
+    `img-src 'self' data: blob: ${PICTURES}`,
     "font-src 'self'",
-    "connect-src 'self'",
+    // The page keeps the sheet's pictures for offline (src/lib/offline.svelte.ts).
+    `connect-src 'self' ${PICTURES}`,
     "manifest-src 'self'",
     "worker-src 'self'",
     "frame-ancestors 'none'",

@@ -13,7 +13,8 @@ space between cards, cut marks in the margin and a 50 mm scale check under the c
 after printing. Cards print in colour, greyscale (the default) or ink saver, per sheet or per card.
 The slots run on from page to page, so a different paper or card size flows the same cards onto
 the new pages in order. Everything lives on the device: the sheet in `localStorage`, uploaded and
-fetched pictures in IndexedDB (`src/lib/files.svelte.ts`).
+fetched pictures in IndexedDB (`src/lib/files.svelte.ts`), and the catalogue's pictures of the cards on
+the sheet in the Cache API, so it shows and prints without a connection (`src/lib/offline.svelte.ts`).
 
 **What you see is what prints.** Every position on a page is in millimetres times `--mm`
 (`src/lib/layout.ts` does the geometry), a screen scale on screen and exactly `1mm` in print, with

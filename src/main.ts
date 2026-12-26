@@ -11,6 +11,7 @@ import '../vendor/ewo/elements/toaster.js';
 import { mount } from 'svelte';
 import App from './App.svelte';
 import { loadCensus } from './lib/census.ts';
+import { keepPictures } from './lib/offline.svelte.ts';
 import { httpsAddress } from './lib/sharing.ts';
 
 function start() {
@@ -48,5 +49,6 @@ if (location.protocol === 'http:' && location.hostname.endsWith('.ewolution.clou
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   addEventListener('load', () => {
     void navigator.serviceWorker.register('/sw.js').catch(() => {});
+    keepPictures();
   });
 }
