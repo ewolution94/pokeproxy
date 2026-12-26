@@ -55,6 +55,7 @@ export default {
     await context.route('**/img/**', (route) => route.fulfill({ contentType: 'image/png', body: PICTURE }));
     await context.route('**/api/local?*', (route) => route.fulfill({ json: /lang=all/.test(route.request().url()) ? { langs: ['de'] } : { local: null } }));
   },
+  align: 'an editor over the whole screen',
   pages: [{ name: 'sheet', path: '/', ready: '[data-slot="0"]' }],
   storage: [
     { key: 'pokeproxy:sheet', value: { setup: SETUP, slots: [card(1), card(2, { tag: 'de', note: '1st Edition' }), null, card(3, { style: 'light' })] }, id: (entry) => entry?.uid, precious: true },
